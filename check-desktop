@@ -1,0 +1,10 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$(realpath "$0")")"
+d=$(mktemp -d)
+n=$((1000+RANDOM%30000))
+gtk4-broadwayd -u "$d/display" ":$n" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; rm -f "$d/display"; rmdir "$d"' EXIT
+sleep .25
+GDK_BACKEND=broadway BROADWAY_DISPLAY=":$n" GTK_A11Y=none GSK_RENDERER=cairo timeout 300 /usr/bin/python3 -B -m tests.desktop.checks

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")/.."
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo build --release --locked
+cargo test --locked
+python3 -m unittest
+if command -v ruff >/dev/null; then
+  lint=(ruff)
+else
+  lint=(uvx ruff@0.17.8)
+fi
+"${lint[@]}" check .
+"${lint[@]}" format --check .
+python3 -m examples.demo_document

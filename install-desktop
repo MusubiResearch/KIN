@@ -1,0 +1,47 @@
+#!/bin/bash
+set -euo pipefail
+root=$(dirname "$(realpath "$0")")
+app="$HOME/.local/share/applications/org.musubiresearch.Kin.desktop"
+bin="$HOME/.local/bin/kin-desktop"
+if [[ "$root" =~ [^a-zA-Z0-9./_-] ]]; then
+  printf '%s\n' 'Use an installation path containing only letters, numbers, slash, dot, underscore and hyphen.' >&2
+  exit 1
+fi
+if [[ -e "$bin" || -L "$bin" ]]; then
+  [[ "$(readlink -f "$bin")" == "$root/desktop.py" ]] || exit 1
+fi
+if [[ -e "$app" || -L "$app" ]]; then
+  grep -Fxq "Exec=\"$root/desktop.py\"" "$app" || exit 1
+fi
+"$root/desktop.py" --help >/dev/null
+mkdir -p "$(dirname "$bin")" "$(dirname "$app")"
+temp=$(mktemp --suffix=.desktop "$(dirname "$app")/.kin.XXXXXXXX")
+trap 'rm -f "$temp"' EXIT
+cat >"$temp" <<EOF
+[Desktop Entry]
+Type=Application
+Name=KIN Desktop
+Comment=Work with your local security companion
+Exec="$root/desktop.py"
+Icon=$root/kin.svg
+Terminal=false
+Categories=Utility;
+Actions=Persistent;Semantic;ReadOnly;
+
+[Desktop Action Persistent]
+Name=Open with local history
+Exec="$root/desktop.py" --persist
+
+[Desktop Action Semantic]
+Name=Open local history with semantic recall
+Exec="$root/desktop.py" --persist --semantic
+
+[Desktop Action ReadOnly]
+Name=Open read only
+Exec="$root/desktop.py" --read-only
+EOF
+desktop-file-validate "$temp"
+if [[ ! -e "$bin" ]]; then
+  ln -s "$root/desktop.py" "$bin"
+fi
+mv -T "$temp" "$app"

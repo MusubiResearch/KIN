@@ -1,0 +1,10 @@
+[project]
+name = "kin-agent"
+version = "0.12.0"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.ruff]
+line-length = 96
+target-version = "py311"

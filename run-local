@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$(realpath "$0")")"
+if [[ ${1:-} == --guard ]]; then
+  shift
+  exec /usr/bin/python3 -ISB guard.py "$@"
+fi
+if [[ ${1:-} == --tui ]]; then
+  shift
+  exec ./target/release/kin-tui "$@"
+fi
+exec /usr/bin/python3 -ESB cli.py "$@"

@@ -1,0 +1,95 @@
+#!/bin/bash
+# Install only KIN's own systemd user units. No root or lingering is required.
+set -euo pipefail
+umask 077
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+[[ -O "$XDG_RUNTIME_DIR" && -d "$XDG_RUNTIME_DIR" ]] || exit 1
+root=$(dirname "$(realpath "$0")")
+if [[ "$root" =~ [^a-zA-Z0-9./_-] ]]; then
+  echo "Choose a checkout path without spaces or shell metacharacters." >&2
+  exit 1
+fi
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+bin="$HOME/.local/bin/kin-jobs"
+ctl=(/usr/bin/systemctl --user)
+marker="# Managed by KIN at $root"
+if [[ -e "$bin" || -L "$bin" ]]; then
+  [[ "$(readlink -f "$bin")" == "$root/jobs.py" ]] || { echo "Another kin-jobs exists." >&2; exit 1; }
+fi
+for unit in kin-guard.service kin-jobs.service kin-jobs.timer; do
+  if [[ -e "$units/$unit" || -L "$units/$unit" ]]; then
+    [[ ! -L "$units/$unit" ]] && grep -Fxq "$marker" "$units/$unit" || { echo "Unmanaged $unit" >&2; exit 1; }
+  fi
+done
+temp=$(mktemp -d)
+trap 'rm -f "$temp/kin-guard.service" "$temp/kin-jobs.service" "$temp/kin-jobs.timer"; rmdir "$temp"' EXIT
+cat > "$temp/kin-guard.service" <<EOF
+$marker
+[Unit]
+Description=KIN local file integrity monitor
+ConditionPathExists=%h/.local/state/kin-guard/guard.sqlite3
+
+[Service]
+ExecStart=/usr/bin/python3 -ISB $root/guard.py watch
+Restart=on-failure
+RestartSec=20
+NoNewPrivileges=yes
+UMask=0077
+LimitCORE=0
+Nice=10
+
+[Install]
+WantedBy=default.target
+EOF
+cat > "$temp/kin-jobs.service" <<EOF
+$marker
+[Unit]
+Description=Run due KIN jobs
+After=kin-guard.service
+ConditionPathExists=%h/.local/state/kin-jobs/jobs.sqlite3
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -ESB $root/jobs.py tick
+NoNewPrivileges=yes
+TimeoutStartSec=30min
+UMask=0077
+LimitCORE=0
+Nice=10
+EOF
+cat > "$temp/kin-jobs.timer" <<EOF
+$marker
+[Unit]
+Description=Check KIN schedules each minute
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemd-analyze --user verify "$temp"/kin-*.service "$temp"/kin-jobs.timer
+if [[ ${1:-} == --check ]]; then exit 0; fi
+[[ $# == 0 ]] || exit 2
+for unit in kin-guard.service kin-jobs.service kin-jobs.timer; do
+  path=$("${ctl[@]}" show "$unit" --property=FragmentPath --value)
+  if [[ -n "$path" && "$path" != "$units/$unit" ]]; then
+    [[ "$unit" == kin-guard.service && "$path" == "$XDG_RUNTIME_DIR/systemd/transient/kin-guard.service" &&
+       "$("${ctl[@]}" show "$unit" --property=ExecStart --value)" == *" -ISB $root/guard.py watch ;"* ]] || { echo "Conflict with $path" >&2; exit 1; }
+    replace=yes
+  fi
+done
+mkdir -p "$units" "$(dirname "$bin")"
+[[ -e "$bin" ]] || ln -s "$root/jobs.py" "$bin"
+for unit in kin-guard.service kin-jobs.service kin-jobs.timer; do
+  file=$(mktemp "$units/.kin.XXXXXXXX")
+  cp "$temp/$unit" "$file"
+  mv -T "$file" "$units/$unit"
+done
+if [[ ${replace:-} == yes ]]; then
+  "${ctl[@]}" stop kin-guard.service
+fi
+"${ctl[@]}" daemon-reload
+"${ctl[@]}" enable --now kin-guard.service kin-jobs.timer

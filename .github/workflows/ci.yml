@@ -1,0 +1,33 @@
+name: KIN tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - run: python -m unittest -v
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y python3-gi gir1.2-gtk-4.0 libgtk-4-bin desktop-file-utils
+      - run: ./check-desktop
+      - run: HOME=$(mktemp -d) ./install-desktop
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+      - run: python -m pip install ruff==0.17.8
+      - run: ruff check . && ruff format --check .
