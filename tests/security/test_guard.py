@@ -41,6 +41,7 @@ class IntegrityTests(unittest.TestCase):
     def test_replacement_with_identical_contents(self):
         other = self.root / "other"
         other.write_bytes(self.file.read_bytes())
+        other.chmod(0o600)  # Isolate replacement from the process umask.
         other.replace(self.file)
         self.assertEqual(guard.scan(self.db), [("test", "replaced")])
 
